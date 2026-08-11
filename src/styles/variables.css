@@ -1,0 +1,9 @@
+:root {
+  --bg: #080a0a;
+  --surface: #101413;
+  --text: #f1f4ed;
+  --muted: #777e79;
+  --line: rgba(241, 244, 237, .14);
+  --accent: #d7ff65;
+  --gutter: clamp(1.25rem, 3.5vw, 3.6rem);
+}
