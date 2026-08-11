@@ -958,6 +958,7 @@ export default function InfiniteMenu({ items = [], scale = 1.0, onActiveChange, 
         y: pointer.y,
         width: rect.width,
         height: rect.height,
+        size: Math.min(rect.width, rect.height) * 0.48,
       });
     };
 

@@ -6,8 +6,16 @@ function ProjectOverlay({ project, origin, onClose }) {
   const [isClosing, setIsClosing] = useState(false);
   const normalizedOrigin = useMemo(() => {
     if (!origin || typeof window === 'undefined') return null;
-    return { x: (origin.x / window.innerWidth) * 100, y: (origin.y / window.innerHeight) * 100 };
+    const size = origin.size || Math.min(window.innerWidth, window.innerHeight) * 0.48;
+    return {
+      x: (origin.x / window.innerWidth) * 100,
+      y: (origin.y / window.innerHeight) * 100,
+      width: (size / window.innerWidth) * 100,
+      height: (size / window.innerHeight) * 100,
+    };
   }, [origin]);
+
+  const startFrame = normalizedOrigin || { width: 22, height: 42 };
 
   useEffect(() => {
     if (!project) return undefined;
@@ -34,8 +42,8 @@ function ProjectOverlay({ project, origin, onClose }) {
         controlled
         expanded={!isClosing}
         origin={normalizedOrigin}
-        startWidth={22}
-        startHeight={42}
+        startWidth={startFrame.width}
+        startHeight={startFrame.height}
         startRadius={999}
         endRadius={0}
         mediaZoom={1.22}
