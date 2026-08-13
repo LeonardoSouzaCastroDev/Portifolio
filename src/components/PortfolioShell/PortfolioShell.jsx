@@ -39,7 +39,7 @@ function PortfolioShell({ isEntered }) {
 
   return (
     <div className={`portfolio-shell ${isEntered ? 'portfolio-shell--entered' : ''}`} ref={shellRef}>
-      <div className="portfolio-background"><DotField dotRadius={1.5} dotSpacing={14} bulgeStrength={67} glowRadius={160} sparkle={false} waveAmplitude={0} /></div>
+      <div className="portfolio-background">{isEntered && <DotField dotRadius={1.5} dotSpacing={14} bulgeStrength={67} glowRadius={160} sparkle={false} waveAmplitude={0} />}</div>
       <Navbar visible={isEntered} />
       <Hero />
       {isEntered && <Projects />}

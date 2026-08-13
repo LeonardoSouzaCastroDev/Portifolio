@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react';
-import { mat4, quat, vec2, vec3 } from 'gl-matrix';
+import { useEffect, useRef, useState } from 'react';
+import { mat4, quat, vec2, vec3, vec4 } from 'gl-matrix';
+import BorderGlow from '../BorderGlow/BorderGlow';
 import './InfiniteMenu.css';
 
 const discVertShaderSource = `#version 300 es
+precision highp float;
+precision highp int;
 
 uniform mat4 uWorldMatrix;
 uniform mat4 uViewMatrix;
@@ -17,6 +20,7 @@ in mat4 aInstanceMatrix;
 
 out vec2 vUvs;
 out float vAlpha;
+flat out float vCenterDepth;
 flat out int vInstanceId;
 
 #define PI 3.141593
@@ -38,11 +42,16 @@ void main() {
         worldPosition.xyz += stretchDir * strength;
     }
 
+    // Mantém todos os itens na superfície esférica para preservar a textura
+    // e a projeção original do menu.
     worldPosition.xyz = radius * normalize(worldPosition.xyz);
 
     gl_Position = uProjectionMatrix * uViewMatrix * worldPosition;
 
+    // Tilt visual em coordenadas de tela: preserva a textura e a orientação
+    // do disco WebGL, evitando que o culling descarte a bola principal.
     vAlpha = smoothstep(0.5, 1., normalize(worldPosition.xyz).z) * .9 + .1;
+    vCenterDepth = centerPos.z;
     vUvs = aModelUvs;
     vInstanceId = gl_InstanceID;
 }
@@ -50,21 +59,32 @@ void main() {
 
 const discFragShaderSource = `#version 300 es
 precision highp float;
+precision highp int;
 
 uniform sampler2D uTex;
 uniform int uItemCount;
 uniform int uAtlasSize;
+uniform int uHiddenItemIndex;
+uniform int uActiveInstanceIndex;
 
 out vec4 outColor;
 
 in vec2 vUvs;
 in float vAlpha;
+flat in float vCenterDepth;
 flat in int vInstanceId;
 
 void main() {
     int itemIndex = vInstanceId % uItemCount;
+    if (itemIndex == uHiddenItemIndex) discard;
+    // O culling de faces não é confiável durante o tilt do item ativo.
+    // Filtramos pelo centro da face para não desenhar o hemisfério traseiro.
+    if (vInstanceId != uActiveInstanceIndex && vCenterDepth < 0.0) discard;
     int cellsPerRow = uAtlasSize;
     int cellX = itemIndex % cellsPerRow;
+    // O atlas é desenhado pelo canvas de cima para baixo, enquanto o WebGL
+    // amostra texturas de baixo para cima. Invertemos a linha para manter
+    // cada disco associado à imagem correta.
     int cellY = itemIndex / cellsPerRow;
     vec2 cellSize = vec2(1.0) / vec2(float(cellsPerRow));
     vec2 cellOffset = vec2(float(cellX), float(cellY)) * cellSize;
@@ -440,10 +460,11 @@ class ArcballControl {
   EPSILON = 0.1;
   IDENTITY_QUAT = quat.create();
 
-  constructor(canvas, updateCallback, clickCallback) {
+  constructor(canvas, updateCallback, clickCallback, hoverCallback) {
     this.canvas = canvas;
     this.updateCallback = updateCallback || (() => null);
     this.clickCallback = clickCallback || (() => null);
+    this.hoverCallback = hoverCallback || (() => null);
 
     this.pointerPos = vec2.create();
     this.previousPointerPos = vec2.create();
@@ -453,7 +474,8 @@ class ArcballControl {
     this._combinedQuat = quat.create();
 
     canvas.addEventListener('pointerdown', e => {
-      vec2.set(this.pointerPos, e.clientX, e.clientY);
+      const rect = canvas.getBoundingClientRect();
+      vec2.set(this.pointerPos, e.clientX - rect.left, e.clientY - rect.top);
       vec2.copy(this.previousPointerPos, this.pointerPos);
       vec2.copy(this.pointerDownPos, this.pointerPos);
       this.hasMoved = false;
@@ -465,10 +487,13 @@ class ArcballControl {
     });
     canvas.addEventListener('pointerleave', () => {
       this.isPointerDown = false;
+      this.hoverCallback(null);
     });
     canvas.addEventListener('pointermove', e => {
+      const rect = canvas.getBoundingClientRect();
+      vec2.set(this.pointerPos, e.clientX - rect.left, e.clientY - rect.top);
+      this.hoverCallback({ x: this.pointerPos[0], y: this.pointerPos[1] });
       if (this.isPointerDown) {
-        vec2.set(this.pointerPos, e.clientX, e.clientY);
         if (vec2.distance(this.pointerPos, this.pointerDownPos) > 6) this.hasMoved = true;
       }
     });
@@ -604,13 +629,19 @@ class InfiniteGridMenu {
   movementActive = false;
   animationFrameId = null;
   destroyed = false;
+  navigationTargetIndex = null;
+  hoveredVertexIndex = null;
+  hoveredPointer = vec2.create();
+  hoverTilt = vec2.create();
 
-  constructor(canvas, items, onActiveItemChange, onMovementChange, onItemClick, onInit = null, scale = 1.0) {
+  constructor(canvas, items, onActiveItemChange, onMovementChange, onItemClick, onItemHover, onInit = null, scale = 1.0, hiddenItemIndex = -1) {
     this.canvas = canvas;
     this.items = items || [];
     this.onActiveItemChange = onActiveItemChange || (() => {});
     this.onMovementChange = onMovementChange || (() => {});
     this.onItemClick = onItemClick || (() => {});
+    this.onItemHover = onItemHover || (() => {});
+    this.hiddenItemIndex = hiddenItemIndex;
     this.scaleFactor = scale;
     this.camera.position[2] = 3 * scale;
     this.#init(onInit);
@@ -646,6 +677,108 @@ class InfiniteGridMenu {
     if (this.animationFrameId) cancelAnimationFrame(this.animationFrameId);
   }
 
+  setHiddenItemIndex(index) {
+    this.hiddenItemIndex = Number.isInteger(index) ? index : -1;
+  }
+
+  #handleCanvasClick(pointer) {
+    const nearestVertexIndex = this.#findNearestVertexIndex();
+    const hitVertexIndex = this.#findHitVertexIndex(pointer);
+
+    // Clique fora de qualquer bola: não abre nem altera o projeto ativo.
+    if (hitVertexIndex === null) return;
+
+    // Somente a bola que está na frente pode abrir o projeto. As demais
+    // apenas recebem foco e são trazidas para a frente pela órbita.
+    if (hitVertexIndex !== nearestVertexIndex) {
+      this.#focusVertex(hitVertexIndex);
+      return;
+    }
+
+    this.navigationTargetIndex = null;
+    const itemIndex = nearestVertexIndex % Math.max(1, this.items.length);
+    const origin = this.#getItemScreenBounds(nearestVertexIndex) || {
+      x: this.canvas.getBoundingClientRect().left + this.control.pointerPos[0],
+      y: this.canvas.getBoundingClientRect().top + this.control.pointerPos[1],
+      centerX: this.canvas.getBoundingClientRect().left + this.control.pointerPos[0],
+      centerY: this.canvas.getBoundingClientRect().top + this.control.pointerPos[1],
+      width: 0,
+      height: 0,
+    };
+
+    this.onItemClick(this.items[itemIndex], itemIndex, origin);
+  }
+
+  #handleCanvasHover(pointer) {
+    if (!pointer) {
+      this.hoveredVertexIndex = null;
+      this.onItemHover(null);
+      return;
+    }
+
+    const hitVertexIndex = this.#findHitVertexIndex(pointer);
+    if (hitVertexIndex === null) {
+      this.hoveredVertexIndex = null;
+      this.onItemHover(null);
+      return;
+    }
+
+    // O brilho interativo pertence somente ao item principal, que está
+    // voltado para a câmera. Os itens laterais continuam apenas navegáveis.
+    if (hitVertexIndex !== this.#findNearestVertexIndex()) {
+      this.hoveredVertexIndex = null;
+      this.onItemHover(null);
+      return;
+    }
+
+    const bounds = this.#getItemScreenBounds(hitVertexIndex);
+    if (!bounds) {
+      this.hoveredVertexIndex = null;
+      this.onItemHover(null);
+      return;
+    }
+
+    this.hoveredVertexIndex = hitVertexIndex;
+    vec2.copy(this.hoveredPointer, pointer);
+
+    const rect = this.canvas.getBoundingClientRect();
+    const itemIndex = hitVertexIndex % Math.max(1, this.items.length);
+    this.onItemHover(this.items[itemIndex], itemIndex, bounds, {
+      x: rect.left + pointer.x,
+      y: rect.top + pointer.y,
+    });
+  }
+
+  #findHitVertexIndex(pointer) {
+    const rect = this.canvas.getBoundingClientRect();
+    const x = rect.left + pointer.x;
+    const y = rect.top + pointer.y;
+    const hits = [];
+
+    for (let index = 0; index < this.instancePositions.length; index += 1) {
+      if (index % Math.max(1, this.items.length) === this.hiddenItemIndex) continue;
+
+      const bounds = this.#getItemScreenBounds(index);
+      if (!bounds || bounds.width <= 0 || bounds.height <= 0) continue;
+
+      const normalizedX = (x - bounds.centerX) / (bounds.width / 2);
+      const normalizedY = (y - bounds.centerY) / (bounds.height / 2);
+      if ((normalizedX * normalizedX) + (normalizedY * normalizedY) <= 1) {
+        hits.push({ index, depth: bounds.depth || 0 });
+      }
+    }
+
+    // Quando as áreas se sobrepõem, a face mais próxima da câmera é a que
+    // está visualmente por cima e deve receber o clique.
+    hits.sort((a, b) => b.depth - a.depth);
+    return hits[0]?.index ?? null;
+  }
+
+  #focusVertex(index) {
+    this.navigationTargetIndex = index;
+    this.control.snapTargetDirection = this.#getVertexWorldPosition(index);
+  }
+
   #init(onInit) {
     this.gl = this.canvas.getContext('webgl2', { antialias: true, alpha: true });
     const gl = this.gl;
@@ -662,6 +795,9 @@ class InfiniteGridMenu {
       aModelUvs: 2,
       aInstanceMatrix: 3
     });
+    if (!this.discProgram) {
+      throw new Error('Não foi possível criar o programa WebGL do menu infinito.');
+    }
 
     this.discLocations = {
       aModelPosition: gl.getAttribLocation(this.discProgram, 'aModelPosition'),
@@ -676,7 +812,9 @@ class InfiniteGridMenu {
       uTex: gl.getUniformLocation(this.discProgram, 'uTex'),
       uFrames: gl.getUniformLocation(this.discProgram, 'uFrames'),
       uItemCount: gl.getUniformLocation(this.discProgram, 'uItemCount'),
-      uAtlasSize: gl.getUniformLocation(this.discProgram, 'uAtlasSize')
+      uAtlasSize: gl.getUniformLocation(this.discProgram, 'uAtlasSize'),
+      uHiddenItemIndex: gl.getUniformLocation(this.discProgram, 'uHiddenItemIndex'),
+      uActiveInstanceIndex: gl.getUniformLocation(this.discProgram, 'uActiveInstanceIndex')
     };
 
     this.discGeo = new DiscGeometry(56, 1);
@@ -702,11 +840,8 @@ class InfiniteGridMenu {
     this.control = new ArcballControl(
       this.canvas,
       deltaTime => this.#onControlUpdate(deltaTime),
-      () => {
-        const nearestVertexIndex = this.#findNearestVertexIndex();
-        const itemIndex = nearestVertexIndex % Math.max(1, this.items.length);
-        this.onItemClick(this.items[itemIndex], itemIndex, pointer);
-      }
+      pointer => this.#handleCanvasClick(pointer),
+      pointer => this.#handleCanvasHover(pointer)
     );
 
     this.#updateCameraMatrix();
@@ -809,7 +944,11 @@ class InfiniteGridMenu {
     const gl = this.gl;
     gl.useProgram(this.discProgram);
 
-    gl.enable(gl.CULL_FACE);
+    // O tilt altera a orientação do disco principal; sem culling a textura
+    // continua visível em todos os ângulos. O depth test preserva a ordem da órbita.
+    // O disco pode ficar invertido durante a rotação/tilt; manter as duas
+    // faces desenhadas evita que o preenchimento desapareça e reste só o glow.
+    gl.disable(gl.CULL_FACE);
     gl.enable(gl.DEPTH_TEST);
 
     gl.clearColor(0, 0, 0, 0);
@@ -831,9 +970,11 @@ class InfiniteGridMenu {
       this.control.rotationAxis[2],
       this.smoothRotationVelocity * 1.1
     );
-
+    const activeInstanceIndex = this.#findNearestVertexIndex();
+    gl.uniform1i(this.discLocations.uActiveInstanceIndex, activeInstanceIndex);
     gl.uniform1i(this.discLocations.uItemCount, this.items.length);
     gl.uniform1i(this.discLocations.uAtlasSize, this.atlasSize);
+    gl.uniform1i(this.discLocations.uHiddenItemIndex, this.hiddenItemIndex);
 
     gl.uniform1f(this.discLocations.uFrames, this.#frames);
     gl.uniform1f(this.discLocations.uScaleFactor, this.scaleFactor);
@@ -887,16 +1028,38 @@ class InfiniteGridMenu {
       this.onMovementChange(isMoving);
     }
 
+    const nearestVertexIndex = this.#findNearestVertexIndex();
+    const tiltTarget = vec2.create();
+
     if (!this.control.isPointerDown) {
-      const nearestVertexIndex = this.#findNearestVertexIndex();
       const itemIndex = nearestVertexIndex % Math.max(1, this.items.length);
       this.onActiveItemChange(itemIndex);
-      const snapDirection = vec3.normalize(vec3.create(), this.#getVertexWorldPosition(nearestVertexIndex));
+      const targetIndex = this.navigationTargetIndex ?? nearestVertexIndex;
+      const snapDirection = vec3.normalize(vec3.create(), this.#getVertexWorldPosition(targetIndex));
       this.control.snapTargetDirection = snapDirection;
+
+      if (this.hoveredVertexIndex === nearestVertexIndex) {
+        const bounds = this.#getItemScreenBounds(nearestVertexIndex);
+        if (bounds?.width && bounds?.height) {
+          const rect = this.canvas.getBoundingClientRect();
+          const pointerX = rect.left + this.hoveredPointer[0];
+          const pointerY = rect.top + this.hoveredPointer[1];
+          const normalizedX = Math.max(-1, Math.min(1, (pointerX - bounds.centerX) / (bounds.width / 2)));
+          const normalizedY = Math.max(-1, Math.min(1, (pointerY - bounds.centerY) / (bounds.height / 2)));
+          const maxTilt = Math.PI / 5;
+          tiltTarget[0] = normalizedY * maxTilt;
+          tiltTarget[1] = -normalizedX * maxTilt;
+        }
+      }
     } else {
+      this.navigationTargetIndex = null;
       cameraTargetZ += this.control.rotationVelocity * 80 + 2.5;
       damping = 7 / timeScale;
     }
+
+    const tiltEase = Math.min(1, Math.max(0.08, deltaTime / 120));
+    this.hoverTilt[0] += (tiltTarget[0] - this.hoverTilt[0]) * tiltEase;
+    this.hoverTilt[1] += (tiltTarget[1] - this.hoverTilt[1]) * tiltEase;
 
     this.camera.position[2] += (cameraTargetZ - this.camera.position[2]) / damping;
     this.#updateCameraMatrix();
@@ -923,6 +1086,76 @@ class InfiniteGridMenu {
     const nearestVertexPos = this.instancePositions[index];
     return vec3.transformQuat(vec3.create(), nearestVertexPos, this.control.orientation);
   }
+
+  #projectToViewport(position) {
+    const clipPosition = vec4.fromValues(position[0], position[1], position[2], 1);
+    vec4.transformMat4(clipPosition, clipPosition, this.camera.matrices.view);
+    vec4.transformMat4(clipPosition, clipPosition, this.camera.matrices.projection);
+
+    if (Math.abs(clipPosition[3]) < 0.0001) return null;
+    const ndcX = clipPosition[0] / clipPosition[3];
+    const ndcY = clipPosition[1] / clipPosition[3];
+    const rect = this.canvas.getBoundingClientRect();
+
+    return {
+      x: rect.left + ((ndcX + 1) / 2) * rect.width,
+      y: rect.top + ((1 - ndcY) / 2) * rect.height,
+    };
+  }
+
+  #getItemScreenBounds(index) {
+    const matrix = this.discInstances?.matrices[index];
+    const vertices = this.discGeo?.vertices;
+    if (!matrix || !vertices?.length) return null;
+
+    const center = vec3.create();
+    vec3.transformMat4(center, vec3.fromValues(0, 0, 0), matrix);
+    const radius = vec3.length(center);
+    const centerPoint = this.#projectToViewport(center);
+    const rotationAxis = this.control.rotationAxis;
+    const rotationVelocity = Math.min(0.15, this.smoothRotationVelocity * 15);
+    const stretchDirection = vec3.cross(vec3.create(), center, rotationAxis);
+    if (vec3.length(stretchDirection) > 0.0001) vec3.normalize(stretchDirection, stretchDirection);
+
+    const points = [];
+    vertices.forEach((vertex, vertexIndex) => {
+      const world = vec3.transformMat4(vec3.create(), vertex.position, matrix);
+
+      if (vertexIndex > 0 && vec3.length(stretchDirection) > 0.0001) {
+        const relative = vec3.normalize(vec3.create(), vec3.sub(vec3.create(), world, center));
+        const strength = vec3.dot(stretchDirection, relative);
+        const inverseAbsStrength = Math.min(0, Math.abs(strength) - 1);
+        const stretched = rotationVelocity * Math.sign(strength) * Math.abs(inverseAbsStrength ** 3 + 1);
+        vec3.scaleAndAdd(world, world, stretchDirection, stretched);
+      }
+
+      vec3.normalize(world, world);
+      vec3.scale(world, world, radius);
+      const point = this.#projectToViewport(world);
+      if (point) points.push(point);
+    });
+
+    if (!points.length || !centerPoint) return null;
+    const left = Math.min(...points.map(point => point.x));
+    const right = Math.max(...points.map(point => point.x));
+    const top = Math.min(...points.map(point => point.y));
+    const bottom = Math.max(...points.map(point => point.y));
+    const width = right - left;
+    const height = bottom - top;
+
+    return {
+      x: centerPoint.x,
+      y: centerPoint.y,
+      centerX: centerPoint.x,
+      centerY: centerPoint.y,
+      depth: center[2],
+      left,
+      top,
+      width,
+      height,
+      size: Math.max(width, height),
+    };
+  }
 }
 
 const defaultItems = [
@@ -935,8 +1168,11 @@ const defaultItems = [
   }
 ];
 
-export default function InfiniteMenu({ items = [], scale = 1.0, onActiveChange, onMovingChange, onSelect }) {
+export default function InfiniteMenu({ items = [], scale = 1.0, hiddenItemIndex = -1, onActiveChange, onMovingChange, onSelect }) {
   const canvasRef = useRef(null);
+  const wrapperRef = useRef(null);
+  const sketchRef = useRef(null);
+  const [hoveredItem, setHoveredItem] = useState(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -952,14 +1188,18 @@ export default function InfiniteMenu({ items = [], scale = 1.0, onActiveChange, 
       onMovingChange?.(moving);
     };
     const handleItemClick = (item, index, pointer) => {
-      const rect = canvas.getBoundingClientRect();
       onSelect?.(item, index, {
-        x: pointer.x,
-        y: pointer.y,
-        width: rect.width,
-        height: rect.height,
-        size: Math.min(rect.width, rect.height) * 0.48,
+        ...pointer,
+        projectId: item.slug || item.id || index,
+        capturedAt: performance.now(),
       });
+    };
+    const handleItemHover = (item, index, bounds, pointer) => {
+      if (!item || !bounds || !pointer) {
+        setHoveredItem(null);
+        return;
+      }
+      setHoveredItem({ item, index, bounds, pointer });
     };
 
     if (canvas) {
@@ -970,9 +1210,12 @@ export default function InfiniteMenu({ items = [], scale = 1.0, onActiveChange, 
           handleActiveItem,
           handleMovement,
           handleItemClick,
+          handleItemHover,
           sk => sk.run(),
-          scale
+          scale,
+          hiddenItemIndex
         );
+        sketchRef.current = sketch;
       } catch (error) {
         console.error('Não foi possível inicializar o WebGL2 do menu infinito.', error);
       }
@@ -990,12 +1233,41 @@ export default function InfiniteMenu({ items = [], scale = 1.0, onActiveChange, 
     return () => {
       window.removeEventListener('resize', handleResize);
       sketch?.destroy();
+      sketchRef.current = null;
+      setHoveredItem(null);
     };
   }, [items, scale, onActiveChange, onMovingChange, onSelect]);
 
+  useEffect(() => {
+    sketchRef.current?.setHiddenItemIndex(hiddenItemIndex);
+  }, [hiddenItemIndex]);
+
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div ref={wrapperRef} className="infinite-menu-bleed" style={{ position: 'relative', width: '100%', height: '100%' }}>
       <canvas id="infinite-grid-menu-canvas" ref={canvasRef} aria-label="Menu infinito de projetos" />
+      {hoveredItem && wrapperRef.current && (
+        <BorderGlow
+          className="infinite-menu-item-glow"
+          edgeSensitivity={18}
+          glowColor="14 42 62"
+          backgroundColor="transparent"
+          borderRadius={Math.min(hoveredItem.bounds.width, hoveredItem.bounds.height) / 2}
+          glowRadius={28}
+          glowIntensity={0.9}
+          coneSpread={28}
+          animated={false}
+          colors={['#B5654A', '#C87558', '#E8DCC4']}
+          fillOpacity={0.16}
+          pointerPosition={hoveredItem.pointer}
+          minimumEdgeProximity={78}
+          style={{
+            left: hoveredItem.bounds.left - wrapperRef.current.getBoundingClientRect().left,
+            top: hoveredItem.bounds.top - wrapperRef.current.getBoundingClientRect().top,
+            width: hoveredItem.bounds.width,
+            height: hoveredItem.bounds.height,
+          }}
+        />
+      )}
     </div>
   );
 }

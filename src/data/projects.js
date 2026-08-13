@@ -1,7 +1,13 @@
+const mockGallery = (slug, labels) => labels.map((label, index) => ({
+  image: `https://picsum.photos/seed/${slug}-${index + 1}/1600/1100`,
+  label,
+}));
+
 export const projects = [
   {
     slug: 'northstar',
     image: '/projects/project-01.jpg',
+    gallery: mockGallery('northstar', ['Visão geral', 'Pesquisa', 'Interface', 'Detalhes', 'Entrega']),
     title: 'NORTHSTAR',
     description: 'Um sistema operacional silencioso para equipes ambiciosas.',
     technologies: ['React', 'GSAP', 'Node'],
@@ -16,6 +22,7 @@ export const projects = [
   {
     slug: 'field-notes',
     image: '/projects/project-02.jpg',
+    gallery: mockGallery('field-notes', ['Visão geral', 'Arquivo', 'Editorial', 'Navegação', 'Publicação']),
     title: 'FIELD NOTES',
     description: 'Ferramentas editoriais para coletar sinais pelo mundo.',
     technologies: ['WebGL', 'Three.js', 'Vite'],
@@ -30,6 +37,7 @@ export const projects = [
   {
     slug: 'monument',
     image: '/projects/project-03.jpg',
+    gallery: mockGallery('monument', ['Visão geral', 'Identidade', 'Tipografia', 'Movimento', 'Aplicações']),
     title: 'MONUMENT',
     description: 'Um sistema de identidade cinético para um novo tipo de estúdio.',
     technologies: ['TypeScript', 'Motion', 'Webflow'],
@@ -44,6 +52,7 @@ export const projects = [
   {
     slug: 'afterimage',
     image: '/projects/project-04.jpg',
+    gallery: mockGallery('afterimage', ['Visão geral', 'Acervo', 'Texturas', 'Interação', 'Arquivo']),
     title: 'AFTERIMAGE',
     description: 'Transformando arquivos físicos em espaços digitais táteis.',
     technologies: ['React', 'Canvas', 'Framer'],
@@ -58,6 +67,7 @@ export const projects = [
   {
     slug: 'common-ground',
     image: '/projects/project-05.jpg',
+    gallery: mockGallery('common-ground', ['Visão geral', 'Dados', 'Mapas', 'Pesquisa', 'Interface']),
     title: 'COMMON GROUND',
     description: 'Tornando dados cívicos complexos mais humanos e próximos.',
     technologies: ['Next.js', 'D3', 'Postgres'],
@@ -72,6 +82,7 @@ export const projects = [
   {
     slug: 'soft-power',
     image: '/projects/project-06.jpg',
+    gallery: mockGallery('soft-power', ['Visão geral', 'Produto', 'Materiais', 'Catálogo', 'Checkout']),
     title: 'SOFT POWER',
     description: 'Uma experiência de comércio acolhedora para objetos com história.',
     technologies: ['Shopify', 'Liquid', 'Motion'],
@@ -86,6 +97,7 @@ export const projects = [
   {
     slug: 'signal-house',
     image: '/projects/project-07.jpg',
+    gallery: mockGallery('signal-house', ['Visão geral', 'Dashboard', 'Sinais', 'Tempo real', 'Sistema']),
     title: 'SIGNAL HOUSE',
     description: 'Um painel vivo para equipes que interpretam as mudanças.',
     technologies: ['React', 'WebSockets', 'Charts'],
@@ -100,6 +112,7 @@ export const projects = [
   {
     slug: 'low-tide',
     image: '/projects/project-08.jpg',
+    gallery: mockGallery('low-tide', ['Visão geral', 'Território', 'Impressos', 'Leitura', 'Publicação']),
     title: 'LOW TIDE',
     description: 'Um diário digital sobre criação, lugar e os caminhos mais longos.',
     technologies: ['Astro', 'Editorial', 'Motion'],

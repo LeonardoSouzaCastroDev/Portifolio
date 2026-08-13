@@ -19,6 +19,7 @@ function ScrollExpand({
   mediaZoom = 1.35,
   smoothing = 0.1,
   overlayScrim = 0.45,
+  mediaContent = null,
   controlled = false,
   expanded = false,
   origin = null,
@@ -71,7 +72,7 @@ function ScrollExpand({
       overlayRef.current.style.opacity = `${incoming}`;
       overlayRef.current.style.transform = `translate3d(0, ${18 * (1 - incoming)}px, 0)`;
     }
-  }, [endRadius, mediaZoom, overlayScrim, startHeight, startRadius, startWidth]);
+  }, [endRadius, mediaZoom, origin, overlayScrim, startHeight, startRadius, startWidth]);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -121,7 +122,7 @@ function ScrollExpand({
     <div ref={rootRef} className={`scroll-expand scroll-expand--controlled ${className}`.trim()} style={style}>
       <div ref={stageRef} className="scroll-expand__stage">
         <div ref={frameRef} className="scroll-expand__frame">
-          <img ref={mediaRef} className="scroll-expand__media" src={src} alt={alt} draggable={false} />
+          {mediaContent ? <div ref={mediaRef} className="scroll-expand__media-content">{mediaContent}</div> : <img ref={mediaRef} className="scroll-expand__media" src={src} alt={alt} draggable={false} />}
           <div ref={scrimRef} className="scroll-expand__scrim" />
           {children ? <div ref={overlayRef} className="scroll-expand__overlay">{children}</div> : null}
         </div>

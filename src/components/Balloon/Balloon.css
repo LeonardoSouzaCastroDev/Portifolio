@@ -1,0 +1,10 @@
+.balloon-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.balloon-canvas canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}

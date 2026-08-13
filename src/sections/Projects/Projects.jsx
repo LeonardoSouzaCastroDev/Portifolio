@@ -9,6 +9,7 @@ const InfiniteMenu = lazy(() => import('../../components/react-bits/InfiniteMenu
 function Projects() {
   const [activeProject, setActiveProject] = useState(projects[0]);
   const [selectedProject, setSelectedProject] = useState(null);
+  const [hiddenProjectIndex, setHiddenProjectIndex] = useState(-1);
   const [isMoving, setIsMoving] = useState(false);
   const copyRef = useRef(null);
   const activeSlugRef = useRef(projects[0].slug);
@@ -31,7 +32,20 @@ function Projects() {
     gsap.fromTo(items, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: .45, stagger: .035, ease: 'power3.out' });
   }, []);
 
-  const handleSelect = useCallback((project, _index, origin) => setSelectedProject({ project, origin }), []);
+  const handleSelect = useCallback((project, _index, origin) => {
+    if (!project || project.slug !== activeSlugRef.current) return;
+    setHiddenProjectIndex(-1);
+    setSelectedProject({ project, origin });
+  }, []);
+
+  const handleClose = useCallback(() => {
+    setSelectedProject(null);
+    setHiddenProjectIndex(-1);
+  }, []);
+
+  const handleFullyOpen = useCallback(() => {
+    if (selectedProject) setHiddenProjectIndex(projects.indexOf(selectedProject.project));
+  }, [selectedProject]);
 
   return (
     <section className="projects" id="projects" aria-labelledby="projects-title">
@@ -41,7 +55,14 @@ function Projects() {
       </div>
       <div className={`projects-stage ${isMoving ? 'projects-stage--moving' : ''}`}>
         <Suspense fallback={<div className="infinite-menu-loading">CARREGANDO ÓRBITA</div>}>
-          <InfiniteMenu items={projects} scale={3} onActiveChange={handleActive} onMovingChange={setIsMoving} onSelect={handleSelect} />
+          <InfiniteMenu
+            items={projects}
+            scale={3}
+            hiddenItemIndex={hiddenProjectIndex}
+            onActiveChange={handleActive}
+            onMovingChange={setIsMoving}
+            onSelect={handleSelect}
+          />
         </Suspense>
         <div className="project-copy project-copy--left" ref={copyRef}>
           <span className="project-copy-item project-number">PROJETO {String(projects.indexOf(activeProject) + 1).padStart(2, '0')} / {String(projects.length).padStart(2, '0')}</span>
@@ -54,7 +75,12 @@ function Projects() {
         </div>
         <div className="projects-drag-label">ARRASTE PARA GIRAR <span>↔</span></div>
       </div>
-      <ProjectOverlay project={selectedProject?.project} origin={selectedProject?.origin} onClose={() => setSelectedProject(null)} />
+      <ProjectOverlay
+        project={selectedProject?.project}
+        origin={selectedProject?.origin}
+        onFullyOpen={handleFullyOpen}
+        onClose={handleClose}
+      />
     </section>
   );
 }

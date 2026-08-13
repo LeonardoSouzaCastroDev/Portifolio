@@ -11,10 +11,36 @@ import './Lanyard.css';
 
 extend({ MeshLineGeometry, MeshLineMaterial });
 
-const BLANK_PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const FRONT_UV_RECT = { x: 0, y: 0, w: 0.5, h: 0.755 };
 const BACK_UV_RECT = { x: 0.5, y: 0, w: 0.5, h: 0.757 };
 const PULL_DISTANCE = 2.45;
+
+function useImageAsset(source) {
+  const [image, setImage] = useState(null);
+
+  useEffect(() => {
+    if (!source) {
+      setImage(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const nextImage = new Image();
+    nextImage.onload = () => {
+      if (!cancelled) setImage(nextImage);
+    };
+    nextImage.onerror = () => {
+      if (!cancelled) setImage(null);
+    };
+    nextImage.src = source;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [source]);
+
+  return image;
+}
 
 function Lanyard({
   position = [0, 0, 20],
@@ -106,8 +132,8 @@ function Band({
   const [hovered, hover] = useState(false);
   const { nodes, materials } = useGLTF(cardGLB);
   const texture = useTexture(lanyardImage);
-  const frontTex = useTexture(frontImage || BLANK_PIXEL);
-  const backTex = useTexture(backImage || BLANK_PIXEL);
+  const frontAsset = useImageAsset(frontImage);
+  const backAsset = useImageAsset(backImage);
 
   const cardMap = useMemo(() => {
     const baseMap = materials.base.map;
@@ -127,12 +153,12 @@ function Band({
       context.save(); context.beginPath(); context.rect(rx, ry, rw, rh); context.clip();
       context.drawImage(image, rx + (rw - dw) / 2, ry + (rh - dh) / 2, dw, dh); context.restore();
     };
-    if (frontImage && frontTex.image) drawFitted(frontTex.image, FRONT_UV_RECT);
-    if (backImage && backTex.image) drawFitted(backTex.image, BACK_UV_RECT);
+    if (frontImage && frontAsset) drawFitted(frontAsset, FRONT_UV_RECT);
+    if (backImage && backAsset) drawFitted(backAsset, BACK_UV_RECT);
     const composite = new THREE.CanvasTexture(canvas);
     composite.colorSpace = THREE.SRGBColorSpace; composite.flipY = baseMap.flipY; composite.anisotropy = 16; composite.needsUpdate = true;
     return composite;
-  }, [frontImage, backImage, imageFit, frontTex, backTex, materials.base.map]);
+  }, [frontImage, backImage, imageFit, frontAsset, backAsset, materials.base.map]);
 
   useRopeJoint(fixed, j1, [[0, 0, 0], [0, 0, 0], 1]);
   useRopeJoint(j1, j2, [[0, 0, 0], [0, 0, 0], 1]);
@@ -168,6 +194,7 @@ function Band({
         onDrag?.({ position: nextPosition, distance: info.start.distanceTo(info.current), intensity: progressDelta });
       }
     }
+
     if (fixed.current) {
       [j1, j2].forEach((ref) => {
         if (!ref.current.lerped) ref.current.lerped = new THREE.Vector3().copy(ref.current.translation());
@@ -187,7 +214,7 @@ function Band({
 
   return (
     <>
-      <group position={[0, 4, 0]}>
+      <group position={[0, 4.85, 0]}>
         <RigidBody ref={fixed} {...segmentProps} type="fixed" />
         <RigidBody position={[0.5, 0, 0]} ref={j1} {...segmentProps}><BallCollider args={[0.1]} /></RigidBody>
         <RigidBody position={[1, 0, 0]} ref={j2} {...segmentProps}><BallCollider args={[0.1]} /></RigidBody>

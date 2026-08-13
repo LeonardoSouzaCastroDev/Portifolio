@@ -1,16 +1,25 @@
 .project-overlay { position: fixed; inset: 0; z-index: 30; overflow: hidden; background: transparent; color: var(--text); }
-.project-overlay__back { position: absolute; top: 2rem; left: var(--gutter); z-index: 4; border: 0; padding: 0; color: var(--text); background: none; font: inherit; font-size: .62rem; letter-spacing: .14em; cursor: pointer; }
+.project-overlay-open .viewport-scrollbar { display: none; }
+.project-overlay-open .navbar,
+.project-overlay-open .hero,
+.project-overlay-open .site-footer,
+.project-overlay-open .projects > :not(.project-overlay) { visibility: hidden; }
+.project-overlay__back { position: absolute; top: 2rem; left: var(--gutter); z-index: 4; border: 0; padding: 0; color: var(--text); background: none; font: inherit; font-family: var(--font-mono); font-size: var(--fs-label); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
 .project-overlay__back span { display: inline-block; margin-right: .55rem; color: var(--accent); font-size: 1.25rem; vertical-align: -.12rem; transition: transform .25s ease; }
 .project-overlay__back:hover span { transform: translateX(-4px); }
 .project-overlay__back:disabled { opacity: .5; cursor: wait; }
 .project-expand .scroll-expand__overlay { align-items: flex-start; justify-content: flex-end; padding: clamp(5rem, 10vh, 8rem) var(--gutter) clamp(2.5rem, 9vh, 6rem); text-align: left; }
+.project-expand .scroll-expand__overlay { pointer-events: none; }
+.project-overlay__content { pointer-events: auto; }
+.project-overlay__gallery-wrap { width: 100%; height: 100%; padding: clamp(1rem, 2vw, 2.5rem); }
+.project-overlay__gallery { pointer-events: auto; }
 .project-overlay__content { width: min(46rem, 100%); }
-.project-overlay__eyebrow { color: var(--accent); font-size: .6rem; letter-spacing: .17em; }
-.project-overlay h2 { margin: 1.2rem 0 1rem; font-size: clamp(4rem, 11vw, 12rem); line-height: .8; letter-spacing: -.08em; font-weight: 500; }
-.project-overlay p { max-width: 25rem; margin: 0; color: rgba(241,244,237,.72); font-size: .95rem; line-height: 1.45; }
-.project-overlay__details { display: flex; flex-wrap: wrap; gap: 1.5rem; margin-top: 1.8rem; color: rgba(241,244,237,.72); font-size: .68rem; letter-spacing: .04em; }
+.project-overlay__eyebrow { color: var(--cor-texto-discreto); font-family: var(--font-mono); font-size: var(--fs-label); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
+.project-overlay h2 { margin: 1.2rem 0 1rem; font-family: var(--font-serif); font-size: var(--fs-h1); line-height: var(--lh-tight); letter-spacing: -.01em; font-weight: 500; font-optical-sizing: auto; }
+.project-overlay p { max-width: 25rem; margin: 0; color: rgba(241,244,237,.72); font-size: var(--fs-small); line-height: var(--lh-snug); }
+.project-overlay__details { display: flex; flex-wrap: wrap; gap: 1.5rem; margin-top: 1.8rem; color: rgba(241,244,237,.72); font-size: var(--fs-small); line-height: var(--lh-snug); }
 .project-overlay__details span { display: flex; flex-direction: column; gap: .4rem; }
-.project-overlay__details small { color: var(--accent); font-size: .5rem; letter-spacing: .14em; }
-.project-overlay__footer { display: flex; align-items: center; gap: 2rem; margin-top: 2.5rem; color: rgba(241,244,237,.62); font-size: .62rem; letter-spacing: .12em; }
+.project-overlay__details small { color: var(--cor-texto-discreto); font-family: var(--font-mono); font-size: var(--fs-label); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
+.project-overlay__footer { display: flex; align-items: center; gap: 2rem; margin-top: 2.5rem; color: rgba(241,244,237,.62); font-family: var(--font-mono); font-size: var(--fs-label); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
 .project-overlay__footer a { color: var(--text); }
-@media (max-width: 640px) { .project-overlay__back { top: 1.25rem; left: 1.25rem; } .project-expand .scroll-expand__overlay { padding: 5rem 1.25rem 2rem; } .project-overlay h2 { font-size: 4.2rem; } .project-overlay__footer { flex-direction: column; align-items: flex-start; gap: 1.2rem; margin-top: 1.6rem; } }
+@media (max-width: 640px) { .project-overlay__back { top: 1.25rem; left: 1.25rem; } .project-expand .scroll-expand__overlay { padding: 5rem 1.25rem 2rem; } .project-overlay__gallery-wrap { padding: 1rem; } .project-overlay__footer { flex-direction: column; align-items: flex-start; gap: 1.2rem; margin-top: 1.6rem; } }
